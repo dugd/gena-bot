@@ -9,9 +9,12 @@
   returns cleaned timestamped segments.
 - Added `gena-bot` CLI as the main parsing scenario.
 - Added tests backed by a local source DOCX fixture.
-- Added OpenAI translation pipeline with large main chunks, previous/next
-  overlap context, and `merge_with_previous` boundary handling.
+- Added OpenAI translation pipeline that sends sentence-bounded `MAIN_TEXT`
+  chunks with separate `OVERLAP_BEFORE` and `OVERLAP_AFTER` context.
 - Added `gena-bot translate` CLI command that outputs translated semantic
   paragraphs as JSON.
+- Added optional `--pdf-output` generation for translated documents with basic
+  PDF formatting.
 - Set the default translation model to `gpt-4o`.
-- Simplified translation chunk input to plain timestamped lines.
+- Simplified translation prompts to plain text input without timestamps or JSON
+  response validation.
