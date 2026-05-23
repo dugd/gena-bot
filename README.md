@@ -62,6 +62,7 @@ semantic translated paragraphs:
 ```
 
 The default OpenAI model is `gpt-4o`. Override it with `--model` when needed.
+Source chunks are sent to the model as plain timestamped lines, for example: `0:00: source text`.
 
 ## Development
 

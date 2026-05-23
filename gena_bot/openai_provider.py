@@ -10,7 +10,7 @@ from gena_bot.translation import (
 )
 
 DEFAULT_OPENAI_MODEL = "gpt-4o"
-DEFAULT_MAX_OUTPUT_TOKENS = 12_000
+DEFAULT_MAX_OUTPUT_TOKENS = 5_000
 
 
 class ChunkTranslationResponse(BaseModel):

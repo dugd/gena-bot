@@ -11,8 +11,8 @@ from gena_bot.transcript import (
     parse_transcript_docx,
 )
 
-DEFAULT_MAX_MAIN_WORDS = 30_000
-DEFAULT_OVERLAP_WORDS = 1_000
+DEFAULT_MAX_MAIN_WORDS = 3_000
+DEFAULT_OVERLAP_WORDS = 100
 
 
 class TranslationError(Exception):
@@ -180,9 +180,7 @@ def render_segment_refs(refs: list[SegmentRef]) -> str:
         timestamp = (
             ref.segment.timestamp.normalized if ref.segment.timestamp else "none"
         )
-        lines.append(
-            f'<seg id="{ref.number}" timestamp="{timestamp}">{ref.segment.text}</seg>'
-        )
+        lines.append(f"{timestamp}: {ref.segment.text}")
     return "\n".join(lines)
 
 

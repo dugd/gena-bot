@@ -32,4 +32,4 @@ def test_chunk_input_contains_last_output_and_context_sections() -> None:
     assert "PREVIOUS_CONTEXT:" in prompt
     assert "MAIN_TEXT:" in prompt
     assert "NEXT_CONTEXT:" in prompt
-    assert '<seg id="2" timestamp="0:05">main</seg>' in prompt
+    assert "0:05: main" in prompt

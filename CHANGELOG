@@ -14,3 +14,4 @@
 - Added `gena-bot translate` CLI command that outputs translated semantic
   paragraphs as JSON.
 - Set the default translation model to `gpt-4o`.
+- Simplified translation chunk input to plain timestamped lines.
