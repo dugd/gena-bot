@@ -1,0 +1,11 @@
+# Changelog
+
+## Unreleased
+
+- Added DOCX paragraph reader for Word transcription files.
+- Added transcript models for parsed timestamps, text segments, and full
+  documents.
+- Added DOCX transcript parser that removes human-readable time labels and
+  returns cleaned timestamped segments.
+- Added `gena-bot` CLI as the main parsing scenario.
+- Added tests backed by a local source DOCX fixture.
