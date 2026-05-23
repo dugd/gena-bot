@@ -18,10 +18,10 @@ def _segment(text: str, timestamp: str | None = None) -> TranscriptSegment:
 def test_chunks_use_segment_boundaries_with_context_overlap() -> None:
     transcript = TranscriptDocument(
         segments=[
-            _segment("one two three", "0:00"),
-            _segment("four five six", "0:03"),
-            _segment("seven eight nine", "0:06"),
-            _segment("ten eleven twelve", "0:09"),
+            _segment("One two three.", "0:00"),
+            _segment("Four five six.", "0:03"),
+            _segment("Seven eight nine.", "0:06"),
+            _segment("Ten eleven twelve.", "0:09"),
         ]
     )
 
@@ -32,18 +32,20 @@ def test_chunks_use_segment_boundaries_with_context_overlap() -> None:
     )
 
     assert len(chunks) == 2
-    assert [ref.number for ref in chunks[0].main_segments] == [1, 2]
-    assert [ref.number for ref in chunks[0].next_context] == [3]
-    assert [ref.number for ref in chunks[1].previous_context] == [2]
-    assert [ref.number for ref in chunks[1].main_segments] == [3, 4]
+    assert chunks[0].main_text == "One two three. Four five six."
+    assert chunks[0].overlap_before == ""
+    assert chunks[0].overlap_after == "Seven eight nine."
+    assert chunks[1].main_text == "Seven eight nine. Ten eleven twelve."
+    assert chunks[1].overlap_before == "Four five six."
+    assert chunks[1].overlap_after == ""
 
 
-def test_translate_document_lets_next_chunk_merge_previous_paragraph() -> None:
+def test_translate_document_collects_plain_text_paragraphs() -> None:
     transcript = TranscriptDocument(
         segments=[
-            _segment("idea starts", "0:00"),
-            _segment("idea continues", "0:05"),
-            _segment("second idea", "0:10"),
+            _segment("Idea starts.", "0:00"),
+            _segment("Idea continues.", "0:05"),
+            _segment("Second idea.", "0:10"),
         ]
     )
 
@@ -54,15 +56,10 @@ def test_translate_document_lets_next_chunk_merge_previous_paragraph() -> None:
             chunk: TranslationChunk,
             title: str,
             target_language: str,
-            last_output_paragraph: str | None,
         ) -> ChunkTranslation:
             if chunk.index == 1:
                 return ChunkTranslation(paragraphs=["Idea starts."])
-            assert last_output_paragraph == "Idea starts."
-            return ChunkTranslation(
-                merge_with_previous="Idea starts and continues.",
-                paragraphs=["Second idea."],
-            )
+            return ChunkTranslation(paragraphs=["Idea continues.", "Second idea."])
 
     source = SourceDocument(title="Example", transcript=transcript)
 
@@ -75,6 +72,7 @@ def test_translate_document_lets_next_chunk_merge_previous_paragraph() -> None:
     )
 
     assert document.paragraphs == [
-        "Idea starts and continues.",
+        "Idea starts.",
+        "Idea continues.",
         "Second idea.",
     ]

@@ -8,6 +8,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from gena_bot.openai_provider import DEFAULT_OPENAI_MODEL, OpenAITranslator
+from gena_bot.pdf_writer import write_translated_pdf
 from gena_bot.transcript import parse_transcript_docx
 from gena_bot.translation import (
     DEFAULT_MAX_MAIN_WORDS,
@@ -102,6 +103,11 @@ def _add_translate_command(
         type=Path,
         help="Optional path for translated JSON output. Prints to stdout by default.",
     )
+    parser.add_argument(
+        "--pdf-output",
+        type=Path,
+        help="Optional path for translated PDF output.",
+    )
 
 
 def _looks_like_legacy_parse_command() -> bool:
@@ -165,3 +171,6 @@ def _run_translate(args: argparse.Namespace) -> None:
         args.output.write_text(output + "\n", encoding="utf-8")
     else:
         print(output)
+
+    if args.pdf_output:
+        write_translated_pdf(document, args.pdf_output)

@@ -41,7 +41,8 @@ Set `OPENAI_API_KEY`, then run one translation per target language:
 ```bash
 uv run gena-bot translate "tests/fixtures/4. Muscle structure and functioning.docx" \
   --language en \
-  --output muscle.en.json
+  --output muscle.en.json \
+  --pdf-output muscle.en.pdf
 ```
 
 ```bash
@@ -62,7 +63,12 @@ semantic translated paragraphs:
 ```
 
 The default OpenAI model is `gpt-4o`. Override it with `--model` when needed.
-Source chunks are sent to the model as plain timestamped lines, for example: `0:00: source text`.
+Source segments are joined with spaces, split on sentence boundaries, and sent
+to the model as `MAIN_TEXT` plus plain-text `OVERLAP_BEFORE` and
+`OVERLAP_AFTER` context. Timestamps are not sent to the model. The model returns
+translated text separated by blank lines, which is parsed into paragraphs.
+Use `--pdf-output` to generate a basic formatted PDF document from the same
+translated paragraphs.
 
 ## Development
 

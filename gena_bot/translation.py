@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Iterable, Protocol
 
 from gena_bot.transcript import (
     TranscriptDocument,
@@ -11,12 +11,8 @@ from gena_bot.transcript import (
     parse_transcript_docx,
 )
 
-DEFAULT_MAX_MAIN_WORDS = 3_000
-DEFAULT_OVERLAP_WORDS = 100
-
-
-class TranslationError(Exception):
-    """Raised when transcript translation cannot be completed."""
+DEFAULT_MAX_MAIN_WORDS = 700
+DEFAULT_OVERLAP_WORDS = 50
 
 
 @dataclass(frozen=True)
@@ -34,31 +30,20 @@ class SourceDocument:
 
 
 @dataclass(frozen=True)
-class SegmentRef:
-    number: int
-    segment: TranscriptSegment
-
-
-@dataclass(frozen=True)
 class TranslationChunk:
     index: int
-    previous_context: list[SegmentRef]
-    main_segments: list[SegmentRef]
-    next_context: list[SegmentRef]
+    main_text: str
+    overlap_before: str
+    overlap_after: str
 
     @property
     def label(self) -> str:
         return f"chunk {self.index}"
 
-    @property
-    def main_text(self) -> str:
-        return render_segment_refs(self.main_segments)
-
 
 @dataclass(frozen=True)
 class ChunkTranslation:
     paragraphs: list[str]
-    merge_with_previous: str | None = None
 
 
 @dataclass(frozen=True)
@@ -79,7 +64,6 @@ class ChunkTranslator(Protocol):
         chunk: TranslationChunk,
         title: str,
         target_language: str,
-        last_output_paragraph: str | None,
     ) -> ChunkTranslation: ...
 
 
@@ -111,15 +95,7 @@ def translate_document(
             chunk=chunk,
             title=source.title,
             target_language=target_language,
-            last_output_paragraph=paragraphs[-1] if paragraphs else None,
         )
-        if result.merge_with_previous:
-            if not paragraphs:
-                raise TranslationError(
-                    "First chunk cannot merge with a previous paragraph"
-                )
-            paragraphs[-1] = _clean_paragraph(result.merge_with_previous)
-
         paragraphs.extend(
             _clean_paragraph(paragraph) for paragraph in result.paragraphs
         )
@@ -142,30 +118,31 @@ def create_translation_chunks(
     if overlap_words < 0:
         raise ValueError("overlap_words must not be negative")
 
-    refs = [
-        SegmentRef(number=index, segment=segment)
-        for index, segment in enumerate(transcript.segments, start=1)
-    ]
-    if not refs:
+    sentences = _split_sentences(_join_segments(transcript.segments))
+    if not sentences:
         return []
 
     chunks: list[TranslationChunk] = []
     start = 0
-    while start < len(refs):
-        end = _find_chunk_end(refs, start, max_main_words)
+    while start < len(sentences):
+        end = _find_chunk_end(sentences, start, max_main_words)
         chunks.append(
             TranslationChunk(
                 index=len(chunks) + 1,
-                previous_context=_collect_overlap(
-                    refs[:start],
-                    overlap_words=overlap_words,
-                    from_end=True,
+                main_text=_join_text(sentences[start:end]),
+                overlap_before=_join_text(
+                    _collect_overlap(
+                        sentences[:start],
+                        overlap_words=overlap_words,
+                        from_end=True,
+                    )
                 ),
-                main_segments=refs[start:end],
-                next_context=_collect_overlap(
-                    refs[end:],
-                    overlap_words=overlap_words,
-                    from_end=False,
+                overlap_after=_join_text(
+                    _collect_overlap(
+                        sentences[end:],
+                        overlap_words=overlap_words,
+                        from_end=False,
+                    )
                 ),
             )
         )
@@ -174,43 +151,52 @@ def create_translation_chunks(
     return chunks
 
 
-def render_segment_refs(refs: list[SegmentRef]) -> str:
-    lines: list[str] = []
-    for ref in refs:
-        timestamp = (
-            ref.segment.timestamp.normalized if ref.segment.timestamp else "none"
-        )
-        lines.append(f"{timestamp}: {ref.segment.text}")
-    return "\n".join(lines)
+def _join_segments(segments: list[TranscriptSegment]) -> str:
+    return _join_text(segment.text for segment in segments)
 
 
-def _find_chunk_end(refs: list[SegmentRef], start: int, max_words: int) -> int:
+def _join_text(parts: Iterable[str]) -> str:
+    return " ".join(part.strip() for part in parts if part.strip())
+
+
+def _split_sentences(text: str) -> list[str]:
+    normalized = _clean_paragraph(text)
+    if not normalized:
+        return []
+    return [
+        sentence.strip()
+        for sentence in re.split(r"(?<=[.!?])\s+", normalized)
+        if sentence.strip()
+    ]
+
+
+def _find_chunk_end(sentences: list[str], start: int, max_words: int) -> int:
     end = start
     words = 0
-    while end < len(refs):
-        segment_words = _word_count(refs[end].segment.text)
-        if end > start and words + segment_words > max_words:
+    while end < len(sentences):
+        sentence_words = _word_count(sentences[end])
+        if end > start and words + sentence_words > max_words:
             break
-        words += segment_words
+        words += sentence_words
         end += 1
     return end
 
 
 def _collect_overlap(
-    refs: list[SegmentRef],
+    sentences: list[str],
     *,
     overlap_words: int,
     from_end: bool,
-) -> list[SegmentRef]:
-    if overlap_words == 0 or not refs:
+) -> list[str]:
+    if overlap_words == 0 or not sentences:
         return []
 
-    selected: list[SegmentRef] = []
+    selected: list[str] = []
     words = 0
-    iterable = reversed(refs) if from_end else iter(refs)
-    for ref in iterable:
-        selected.append(ref)
-        words += _word_count(ref.segment.text)
+    iterable = reversed(sentences) if from_end else iter(sentences)
+    for sentence in iterable:
+        selected.append(sentence)
+        words += _word_count(sentence)
         if words >= overlap_words:
             break
 
