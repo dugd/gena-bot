@@ -1,20 +1,20 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-from gena_bot.openai_provider import DEFAULT_OPENAI_MODEL, OpenAITranslator
+from gena_bot.openai_provider import OpenAITranscriptTranslator
 from gena_bot.pdf_writer import write_translated_pdf
 from gena_bot.transcript import parse_transcript_docx
 from gena_bot.translation import (
-    DEFAULT_MAX_MAIN_WORDS,
-    DEFAULT_OVERLAP_WORDS,
+    DEFAULT_ENGLISH_MODEL,
+    DEFAULT_UKRAINIAN_MODEL,
     load_source_document,
-    translate_document,
+    output_pdf_path,
+    translate_transcript,
 )
 
 
@@ -72,41 +72,36 @@ def _add_translate_command(
 ) -> None:
     parser = subparsers.add_parser(
         "translate",
-        help="Translate a DOCX transcript into semantic paragraphs.",
+        help="Translate a DOCX transcript into English and optional Ukrainian PDFs.",
     )
     parser.add_argument("docx_path", type=Path, help="Path to the source .docx file")
     parser.add_argument(
-        "--language",
-        choices=("en", "uk"),
-        required=True,
-        help="Target translation language.",
-    )
-    parser.add_argument(
-        "--model",
-        default=DEFAULT_OPENAI_MODEL,
-        help="OpenAI model to use.",
-    )
-    parser.add_argument(
-        "--max-main-words",
-        type=int,
-        default=DEFAULT_MAX_MAIN_WORDS,
-        help="Approximate maximum source words in each main chunk.",
-    )
-    parser.add_argument(
-        "--overlap-words",
-        type=int,
-        default=DEFAULT_OVERLAP_WORDS,
-        help="Approximate source words to include as previous/next context.",
-    )
-    parser.add_argument(
-        "--output",
+        "--output-dir",
         type=Path,
-        help="Optional path for translated JSON output. Prints to stdout by default.",
+        help="Directory for generated PDFs. Defaults to the source file directory.",
     )
     parser.add_argument(
-        "--pdf-output",
-        type=Path,
-        help="Optional path for translated PDF output.",
+        "--english-model",
+        default=DEFAULT_ENGLISH_MODEL,
+        help="OpenAI model for the English canonical translation.",
+    )
+    parser.add_argument(
+        "--ukrainian-model",
+        default=DEFAULT_UKRAINIAN_MODEL,
+        help="OpenAI model for the Ukrainian translation.",
+    )
+    parser.add_argument(
+        "--ukrainian",
+        dest="include_ukrainian",
+        action="store_true",
+        default=True,
+        help="Generate the Ukrainian PDF. Enabled by default.",
+    )
+    parser.add_argument(
+        "--no-ukrainian",
+        dest="include_ukrainian",
+        action="store_false",
+        help="Generate only the English PDF.",
     )
 
 
@@ -152,25 +147,29 @@ def _run_parse(args: argparse.Namespace) -> None:
 
 def _run_translate(args: argparse.Namespace) -> None:
     source = load_source_document(args.docx_path)
-    translator = OpenAITranslator(model=args.model)
-    document = translate_document(
-        source,
-        target_language=args.language,
-        translator=translator,
-        max_main_words=args.max_main_words,
-        overlap_words=args.overlap_words,
+    translator = OpenAITranscriptTranslator(
+        english_model=args.english_model,
+        ukrainian_model=args.ukrainian_model,
     )
-    payload = {
-        "title": document.title,
-        "language": document.language,
-        "paragraphs": document.paragraphs,
-    }
-    output = json.dumps(payload, ensure_ascii=False, indent=2)
+    result = translate_transcript(
+        source,
+        translator=translator,
+        include_ukrainian=args.include_ukrainian,
+    )
 
-    if args.output:
-        args.output.write_text(output + "\n", encoding="utf-8")
-    else:
-        print(output)
+    english_path = output_pdf_path(
+        args.docx_path,
+        language_suffix="EN",
+        output_dir=args.output_dir,
+    )
+    write_translated_pdf(result.english, english_path)
+    print(f"English PDF: {english_path}")
 
-    if args.pdf_output:
-        write_translated_pdf(document, args.pdf_output)
+    if result.ukrainian:
+        ukrainian_path = output_pdf_path(
+            args.docx_path,
+            language_suffix="UK",
+            output_dir=args.output_dir,
+        )
+        write_translated_pdf(result.ukrainian, ukrainian_path)
+        print(f"Ukrainian PDF: {ukrainian_path}")

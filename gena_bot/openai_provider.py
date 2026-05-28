@@ -1,95 +1,109 @@
 from __future__ import annotations
 
-import re
-
 from openai import OpenAI
 
-from gena_bot.translation import ChunkTranslation, TranslationChunk
+from gena_bot.translation import (
+    DEFAULT_ENGLISH_MODEL,
+    DEFAULT_UKRAINIAN_MODEL,
+    SourceDocument,
+    TranslatedDocument,
+    parse_generated_paragraphs,
+)
 
-DEFAULT_OPENAI_MODEL = "gpt-4o"
-DEFAULT_MAX_OUTPUT_TOKENS = 5_000
+DEFAULT_MAX_OUTPUT_TOKENS = 15_000
 
 
-class OpenAITranslator:
+class OpenAITranscriptTranslator:
     def __init__(
         self,
         *,
-        model: str = DEFAULT_OPENAI_MODEL,
+        english_model: str = DEFAULT_ENGLISH_MODEL,
+        ukrainian_model: str = DEFAULT_UKRAINIAN_MODEL,
         client: OpenAI | None = None,
         max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
     ) -> None:
-        self.model = model
+        self.english_model = english_model
+        self.ukrainian_model = ukrainian_model
         self.client = client or OpenAI()
         self.max_output_tokens = max_output_tokens
 
-    def translate_chunk(
-        self,
-        *,
-        chunk: TranslationChunk,
-        title: str,
-        target_language: str,
-    ) -> ChunkTranslation:
+    def translate_to_english(self, source: SourceDocument) -> TranslatedDocument:
         response = self.client.responses.create(
-            model=self.model,
-            instructions=_build_instructions(target_language),
-            input=_build_chunk_input(
-                chunk=chunk,
-                title=title,
-                target_language=target_language,
-            ),
+            model=self.english_model,
+            instructions=build_english_instructions(),
+            input=build_english_input(source),
             max_output_tokens=self.max_output_tokens,
         )
+        return TranslatedDocument(
+            title=source.title,
+            language="en",
+            paragraphs=parse_generated_paragraphs(response.output_text),
+        )
 
-        return ChunkTranslation(paragraphs=_parse_paragraphs(response.output_text))
+    def translate_english_to_ukrainian(
+        self,
+        english: TranslatedDocument,
+    ) -> TranslatedDocument:
+        response = self.client.responses.create(
+            model=self.ukrainian_model,
+            instructions=build_ukrainian_instructions(),
+            input=build_ukrainian_input(english),
+            max_output_tokens=self.max_output_tokens,
+        )
+        return TranslatedDocument(
+            title=english.title,
+            language="uk",
+            paragraphs=parse_generated_paragraphs(response.output_text),
+        )
 
 
-def _build_instructions(target_language: str) -> str:
-    return f"""
-You are a professional translator. You translate Polish sports lecture transcripts into {target_language} in a reader-friendly format.
+def build_english_instructions() -> str:
+    return """
+You translate Polish lecture transcripts into clean professional English.
 
-- Translate the material literally and completely.
-- DO NOT condense, shorten, or omit text.
-- Do not summarize, omit, add, or explain content.
-- Break the source text into readable paragraphs.
-- Return only translated text.
-- Do not use Markdown.
-- Always separate paragraphs with one blank line.
-
-Use OVERLAP_BEFORE and OVERLAP_AFTER *only* as neighboring context for terms and references.
-Translate *only* MAIN_TEXT.
+Requirements:
+- Translate the full transcript completely.
+- Do not summarize, compress, shorten, or omit details.
+- Preserve all examples, numbers, definitions, formulas, warnings, practical recommendations, and technical terms.
+- Reconstruct broken sentences and remove only obvious transcription artifacts.
+- Remove timestamps, repeated timestamp labels, filler noise, and transcription segment breaks.
+- Create logical paragraphs of 3-5 sentences when possible.
+- Return only the final English text.
+- Do not use Markdown, headings, bullets, paragraph IDs, or technical markers.
+- Separate paragraphs with one blank line.
 """.strip()
 
 
-def _build_chunk_input(
-    *,
-    chunk: TranslationChunk,
-    title: str,
-    target_language: str,
-) -> str:
-    overlap_before = chunk.overlap_before or "None"
-    overlap_after = chunk.overlap_after or "None"
+def build_ukrainian_instructions() -> str:
+    return """
+You translate clean English lecture text into Ukrainian.
 
+Requirements:
+- Translate every paragraph completely.
+- Preserve the paragraph structure exactly: output the same number of paragraphs in the same order.
+- Do not summarize, compress, shorten, or omit details.
+- Preserve all examples, numbers, definitions, formulas, warnings, practical recommendations, and technical terms.
+- Return only the final Ukrainian text.
+- Do not use Markdown, headings, bullets, paragraph IDs, or technical markers.
+- Separate paragraphs with one blank line.
+""".strip()
+
+
+def build_english_input(source: SourceDocument) -> str:
     return f"""
 DOCUMENT_TITLE:
-{title}
+{source.title}
 
-TARGET_LANGUAGE:
-{target_language}
-
-OVERLAP_BEFORE:
-{overlap_before}
-
-MAIN_TEXT:
-{chunk.main_text}
-
-OVERLAP_AFTER:
-{overlap_after}
+SOURCE_TRANSCRIPT:
+{source.text}
 """.strip()
 
 
-def _parse_paragraphs(text: str) -> list[str]:
-    return [
-        " ".join(line.strip() for line in block.splitlines() if line.strip())
-        for block in re.split(r"\n\s*\n", text)
-        if block.strip()
-    ]
+def build_ukrainian_input(english: TranslatedDocument) -> str:
+    return f"""
+DOCUMENT_TITLE:
+{english.title}
+
+ENGLISH_CANONICAL_TEXT:
+{english.text}
+""".strip()

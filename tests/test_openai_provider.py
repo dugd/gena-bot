@@ -1,47 +1,48 @@
 from gena_bot.openai_provider import (
-    _build_chunk_input,
-    _build_instructions,
-    _parse_paragraphs,
+    build_english_input,
+    build_english_instructions,
+    build_ukrainian_input,
+    build_ukrainian_instructions,
 )
-from gena_bot.transcript import TranscriptDocument, TranscriptSegment, parse_timestamp
-from gena_bot.translation import create_translation_chunks
+from gena_bot.translation import SourceDocument, TranslatedDocument
 
 
-def test_prompt_declares_boundary_ownership_rules() -> None:
-    instructions = _build_instructions("en")
+def test_english_prompt_requires_complete_canonical_translation() -> None:
+    instructions = build_english_instructions()
 
-    assert "Translate the material literally and completely" in instructions
-    assert "Translate *only* MAIN_TEXT" in instructions
-    assert "OVERLAP_BEFORE and OVERLAP_AFTER" in instructions
-    assert "Return only translated text" in instructions
+    assert "Translate the full transcript completely" in instructions
+    assert "Do not summarize, compress, shorten, or omit details" in instructions
+    assert "Preserve all examples, numbers, definitions" in instructions
+    assert "Remove timestamps" in instructions
+    assert "Return only the final English text" in instructions
 
 
-def test_chunk_input_contains_main_text_and_overlap_without_timestamps() -> None:
-    transcript = TranscriptDocument(
-        segments=[
-            TranscriptSegment(
-                text="Previous sentence.", timestamp=parse_timestamp("0:00")
-            ),
-            TranscriptSegment(text="Main sentence.", timestamp=parse_timestamp("0:05")),
-            TranscriptSegment(text="Next sentence.", timestamp=parse_timestamp("0:10")),
-        ]
-    )
-    chunk = create_translation_chunks(transcript, max_main_words=2, overlap_words=2)[1]
+def test_ukrainian_prompt_preserves_english_paragraph_structure() -> None:
+    instructions = build_ukrainian_instructions()
 
-    prompt = _build_chunk_input(
-        chunk=chunk,
+    assert "same number of paragraphs" in instructions
+    assert "same order" in instructions
+    assert "Do not summarize, compress, shorten, or omit details" in instructions
+    assert "Return only the final Ukrainian text" in instructions
+
+
+def test_english_input_contains_clean_source_transcript() -> None:
+    source = SourceDocument(title="Example", text="Cześć. Tekst źródłowy.")
+
+    prompt = build_english_input(source)
+
+    assert "DOCUMENT_TITLE:\nExample" in prompt
+    assert "SOURCE_TRANSCRIPT:\nCześć. Tekst źródłowy." in prompt
+
+
+def test_ukrainian_input_uses_english_canonical_text() -> None:
+    english = TranslatedDocument(
         title="Example",
-        target_language="en",
+        language="en",
+        paragraphs=["First paragraph.", "Second paragraph."],
     )
 
-    assert "OVERLAP_BEFORE:\nPrevious sentence." in prompt
-    assert "OVERLAP_AFTER:\nNext sentence." in prompt
-    assert "MAIN_TEXT:" in prompt
-    assert "Main sentence." in prompt
-    assert "0:05" not in prompt
+    prompt = build_ukrainian_input(english)
 
-
-def test_parse_paragraphs_uses_blank_lines() -> None:
-    paragraphs = _parse_paragraphs("First line\ncontinued.\n\nSecond paragraph.")
-
-    assert paragraphs == ["First line continued.", "Second paragraph."]
+    assert "ENGLISH_CANONICAL_TEXT:" in prompt
+    assert "First paragraph.\n\nSecond paragraph." in prompt

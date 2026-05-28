@@ -1,78 +1,103 @@
-from gena_bot.transcript import TranscriptDocument, TranscriptSegment, parse_timestamp
+from pathlib import Path
+
+import pytest
+
 from gena_bot.translation import (
-    ChunkTranslation,
     SourceDocument,
-    TranslationChunk,
-    create_translation_chunks,
-    translate_document,
+    TranslatedDocument,
+    TranslationValidationError,
+    output_pdf_path,
+    parse_generated_paragraphs,
+    translate_transcript,
+    validate_ukrainian_translation,
 )
 
 
-def _segment(text: str, timestamp: str | None = None) -> TranscriptSegment:
-    return TranscriptSegment(
-        text=text,
-        timestamp=parse_timestamp(timestamp) if timestamp else None,
-    )
-
-
-def test_chunks_use_segment_boundaries_with_context_overlap() -> None:
-    transcript = TranscriptDocument(
-        segments=[
-            _segment("One two three.", "0:00"),
-            _segment("Four five six.", "0:03"),
-            _segment("Seven eight nine.", "0:06"),
-            _segment("Ten eleven twelve.", "0:09"),
-        ]
-    )
-
-    chunks = create_translation_chunks(
-        transcript,
-        max_main_words=6,
-        overlap_words=3,
-    )
-
-    assert len(chunks) == 2
-    assert chunks[0].main_text == "One two three. Four five six."
-    assert chunks[0].overlap_before == ""
-    assert chunks[0].overlap_after == "Seven eight nine."
-    assert chunks[1].main_text == "Seven eight nine. Ten eleven twelve."
-    assert chunks[1].overlap_before == "Four five six."
-    assert chunks[1].overlap_after == ""
-
-
-def test_translate_document_collects_plain_text_paragraphs() -> None:
-    transcript = TranscriptDocument(
-        segments=[
-            _segment("Idea starts.", "0:00"),
-            _segment("Idea continues.", "0:05"),
-            _segment("Second idea.", "0:10"),
-        ]
+def test_translate_transcript_builds_english_canonical_then_ukrainian() -> None:
+    source = SourceDocument(
+        title="Example",
+        text="Pierwszy temat bez liczb. Drugi temat.",
     )
 
     class FakeTranslator:
-        def translate_chunk(
+        def translate_to_english(self, source: SourceDocument) -> TranslatedDocument:
+            return TranslatedDocument(
+                title=source.title,
+                language="en",
+                paragraphs=["First topic without numbers. Second topic."],
+            )
+
+        def translate_english_to_ukrainian(
             self,
-            *,
-            chunk: TranslationChunk,
-            title: str,
-            target_language: str,
-        ) -> ChunkTranslation:
-            if chunk.index == 1:
-                return ChunkTranslation(paragraphs=["Idea starts."])
-            return ChunkTranslation(paragraphs=["Idea continues.", "Second idea."])
+            english: TranslatedDocument,
+        ) -> TranslatedDocument:
+            return TranslatedDocument(
+                title=english.title,
+                language="uk",
+                paragraphs=["Перша тема без чисел. Друга тема."],
+            )
 
-    source = SourceDocument(title="Example", transcript=transcript)
+    result = translate_transcript(source, translator=FakeTranslator())
 
-    document = translate_document(
+    assert result.english.language == "en"
+    assert result.english.paragraphs == ["First topic without numbers. Second topic."]
+    assert result.ukrainian is not None
+    assert result.ukrainian.language == "uk"
+
+
+def test_translate_transcript_can_skip_ukrainian() -> None:
+    source = SourceDocument(title="Example", text="Tekst.")
+
+    class FakeTranslator:
+        def translate_to_english(self, source: SourceDocument) -> TranslatedDocument:
+            return TranslatedDocument(
+                title=source.title,
+                language="en",
+                paragraphs=["Text."],
+            )
+
+        def translate_english_to_ukrainian(
+            self,
+            english: TranslatedDocument,
+        ) -> TranslatedDocument:
+            raise AssertionError("Ukrainian translation should not run")
+
+    result = translate_transcript(
         source,
-        target_language="en",
         translator=FakeTranslator(),
-        max_main_words=4,
-        overlap_words=2,
+        include_ukrainian=False,
     )
 
-    assert document.paragraphs == [
-        "Idea starts.",
-        "Idea continues.",
-        "Second idea.",
-    ]
+    assert result.ukrainian is None
+
+
+def test_parse_generated_paragraphs_uses_blank_lines() -> None:
+    paragraphs = parse_generated_paragraphs("First line\ncontinued.\n\nSecond paragraph.")
+
+    assert paragraphs == ["First line continued.", "Second paragraph."]
+
+
+def test_ukrainian_validation_requires_matching_paragraph_count() -> None:
+    english = TranslatedDocument(
+        title="Example",
+        language="en",
+        paragraphs=["One.", "Two."],
+    )
+    ukrainian = TranslatedDocument(
+        title="Example",
+        language="uk",
+        paragraphs=["Один. Два."],
+    )
+
+    with pytest.raises(TranslationValidationError):
+        validate_ukrainian_translation(english, ukrainian)
+
+
+def test_output_pdf_path_uses_language_suffix() -> None:
+    path = output_pdf_path(
+        Path("inputs/lecture.docx"),
+        language_suffix="EN",
+        output_dir=Path("results"),
+    )
+
+    assert path == Path("results/lecture_EN.pdf")

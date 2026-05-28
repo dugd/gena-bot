@@ -3,11 +3,13 @@
 Telegram bot toolkit for turning cleaned sports video transcriptions from DOCX
 into formatted translations.
 
-The current implementation covers the first pipeline stages:
+The current implementation covers the main local pipeline stages:
 
 - read a source DOCX transcription
 - parse it into cleaned timestamped segments
-- translate those segments into semantic paragraphs through OpenAI
+- generate a canonical English translation through OpenAI
+- optionally translate the English canonical version into Ukrainian
+- export generated documents as PDF files
 
 ## Setup
 
@@ -36,39 +38,25 @@ uv run gena-bot parse "tests/fixtures/4. Muscle structure and functioning.docx" 
 
 ## Translate a transcription
 
-Set `OPENAI_API_KEY`, then run one translation per target language:
+Set `OPENAI_API_KEY`, then run:
 
 ```bash
 uv run gena-bot translate "tests/fixtures/4. Muscle structure and functioning.docx" \
-  --language en \
-  --output muscle.en.json \
-  --pdf-output muscle.en.pdf
+  --output-dir results
 ```
 
-```bash
-uv run gena-bot translate "tests/fixtures/4. Muscle structure and functioning.docx" \
-  --language uk \
-  --output muscle.uk.json
-```
+The command always generates an English PDF and generates a Ukrainian PDF by
+default:
 
-The output JSON contains the filename-derived title, target language, and
-semantic translated paragraphs:
+- `results/4. Muscle structure and functioning_EN.pdf`
+- `results/4. Muscle structure and functioning_UK.pdf`
 
-```json
-{
-  "title": "4. Muscle structure and functioning",
-  "language": "en",
-  "paragraphs": ["..."]
-}
-```
+Use `--no-ukrainian` to generate only the English PDF.
 
-The default OpenAI model is `gpt-4o`. Override it with `--model` when needed.
-Source segments are joined with spaces, split on sentence boundaries, and sent
-to the model as `MAIN_TEXT` plus plain-text `OVERLAP_BEFORE` and
-`OVERLAP_AFTER` context. Timestamps are not sent to the model. The model returns
-translated text separated by blank lines, which is parsed into paragraphs.
-Use `--pdf-output` to generate a basic formatted PDF document from the same
-translated paragraphs.
+The English translation uses `gpt-5.5` by default and is treated as the
+canonical source for the Ukrainian translation. The Ukrainian translation uses
+`gpt-5.4-mini` by default. Override them with `--english-model` and
+`--ukrainian-model` when needed.
 
 ## Development
 

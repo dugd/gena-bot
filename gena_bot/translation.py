@@ -3,47 +3,22 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Protocol
+from typing import Protocol
 
-from gena_bot.transcript import (
-    TranscriptDocument,
-    TranscriptSegment,
-    parse_transcript_docx,
-)
+from gena_bot.transcript import parse_transcript_docx
 
-DEFAULT_MAX_MAIN_WORDS = 700
-DEFAULT_OVERLAP_WORDS = 50
+DEFAULT_ENGLISH_MODEL = "gpt-5.5"
+DEFAULT_UKRAINIAN_MODEL = "gpt-5.4-mini"
+
+
+class TranslationValidationError(ValueError):
+    """Raised when generated text fails basic pipeline validation."""
 
 
 @dataclass(frozen=True)
 class SourceDocument:
     title: str
-    transcript: TranscriptDocument
-
-    @property
-    def segments(self) -> list[TranscriptSegment]:
-        return self.transcript.segments
-
-    @property
-    def text(self) -> str:
-        return self.transcript.text
-
-
-@dataclass(frozen=True)
-class TranslationChunk:
-    index: int
-    main_text: str
-    overlap_before: str
-    overlap_after: str
-
-    @property
-    def label(self) -> str:
-        return f"chunk {self.index}"
-
-
-@dataclass(frozen=True)
-class ChunkTranslation:
-    paragraphs: list[str]
+    text: str
 
 
 @dataclass(frozen=True)
@@ -57,157 +32,115 @@ class TranslatedDocument:
         return "\n\n".join(self.paragraphs)
 
 
-class ChunkTranslator(Protocol):
-    def translate_chunk(
+@dataclass(frozen=True)
+class TranslationResult:
+    english: TranslatedDocument
+    ukrainian: TranslatedDocument | None = None
+
+
+class CanonicalTranslator(Protocol):
+    def translate_to_english(self, source: SourceDocument) -> TranslatedDocument: ...
+
+    def translate_english_to_ukrainian(
         self,
-        *,
-        chunk: TranslationChunk,
-        title: str,
-        target_language: str,
-    ) -> ChunkTranslation: ...
+        english: TranslatedDocument,
+    ) -> TranslatedDocument: ...
 
 
 def load_source_document(path: str | Path) -> SourceDocument:
     document_path = Path(path)
-    return SourceDocument(
-        title=document_path.stem,
-        transcript=parse_transcript_docx(document_path),
-    )
+    transcript = parse_transcript_docx(document_path)
+    return SourceDocument(title=document_path.stem, text=transcript.text)
 
 
-def translate_document(
+def translate_transcript(
     source: SourceDocument,
     *,
-    target_language: str,
-    translator: ChunkTranslator,
-    max_main_words: int = DEFAULT_MAX_MAIN_WORDS,
-    overlap_words: int = DEFAULT_OVERLAP_WORDS,
-) -> TranslatedDocument:
-    chunks = create_translation_chunks(
-        source.transcript,
-        max_main_words=max_main_words,
-        overlap_words=overlap_words,
-    )
+    translator: CanonicalTranslator,
+    include_ukrainian: bool = True,
+) -> TranslationResult:
+    english = translator.translate_to_english(source)
+    validate_english_translation(source, english)
+
+    ukrainian = None
+    if include_ukrainian:
+        ukrainian = translator.translate_english_to_ukrainian(english)
+        validate_ukrainian_translation(english, ukrainian)
+
+    return TranslationResult(english=english, ukrainian=ukrainian)
+
+
+def parse_generated_paragraphs(text: str) -> list[str]:
     paragraphs: list[str] = []
+    for block in re.split(r"\n\s*\n", text.strip()):
+        paragraph = _clean_paragraph(block)
+        if paragraph:
+            paragraphs.append(paragraph)
+    return paragraphs
 
-    for chunk in chunks:
-        result = translator.translate_chunk(
-            chunk=chunk,
-            title=source.title,
-            target_language=target_language,
+
+def validate_english_translation(
+    source: SourceDocument,
+    document: TranslatedDocument,
+) -> None:
+    _validate_common(document)
+    _validate_no_timestamps(document)
+    _validate_numbers_preserved(source.text, document.text)
+
+
+def validate_ukrainian_translation(
+    english: TranslatedDocument,
+    ukrainian: TranslatedDocument,
+) -> None:
+    _validate_common(ukrainian)
+    _validate_no_timestamps(ukrainian)
+    if len(ukrainian.paragraphs) != len(english.paragraphs):
+        raise TranslationValidationError(
+            "Ukrainian translation must preserve English paragraph count"
         )
-        paragraphs.extend(
-            _clean_paragraph(paragraph) for paragraph in result.paragraphs
-        )
-
-    return TranslatedDocument(
-        title=source.title,
-        language=target_language,
-        paragraphs=[paragraph for paragraph in paragraphs if paragraph],
-    )
+    _validate_numbers_preserved(english.text, ukrainian.text)
 
 
-def create_translation_chunks(
-    transcript: TranscriptDocument,
+def output_pdf_path(
+    source_path: str | Path,
     *,
-    max_main_words: int = DEFAULT_MAX_MAIN_WORDS,
-    overlap_words: int = DEFAULT_OVERLAP_WORDS,
-) -> list[TranslationChunk]:
-    if max_main_words <= 0:
-        raise ValueError("max_main_words must be positive")
-    if overlap_words < 0:
-        raise ValueError("overlap_words must not be negative")
+    language_suffix: str,
+    output_dir: str | Path | None = None,
+) -> Path:
+    source = Path(source_path)
+    directory = Path(output_dir) if output_dir else source.parent
+    return directory / f"{source.stem}_{language_suffix}.pdf"
 
-    sentences = _split_sentences(_join_segments(transcript.segments))
-    if not sentences:
-        return []
 
-    chunks: list[TranslationChunk] = []
-    start = 0
-    while start < len(sentences):
-        end = _find_chunk_end(sentences, start, max_main_words)
-        chunks.append(
-            TranslationChunk(
-                index=len(chunks) + 1,
-                main_text=_join_text(sentences[start:end]),
-                overlap_before=_join_text(
-                    _collect_overlap(
-                        sentences[:start],
-                        overlap_words=overlap_words,
-                        from_end=True,
-                    )
-                ),
-                overlap_after=_join_text(
-                    _collect_overlap(
-                        sentences[end:],
-                        overlap_words=overlap_words,
-                        from_end=False,
-                    )
-                ),
-            )
+def _validate_common(document: TranslatedDocument) -> None:
+    if not document.paragraphs:
+        raise TranslationValidationError("Translation output is empty")
+    if not document.text.strip():
+        raise TranslationValidationError("Translation text is empty")
+    if _contains_internal_marker(document.text):
+        raise TranslationValidationError("Translation output contains internal markers")
+
+
+def _validate_no_timestamps(document: TranslatedDocument) -> None:
+    if re.search(r"\b(?:(?:\d{1,2}:)?\d{1,2}:\d{2})\b", document.text):
+        raise TranslationValidationError("Translation output contains timestamps")
+
+
+def _validate_numbers_preserved(source_text: str, output_text: str) -> None:
+    source_numbers = set(re.findall(r"\d+(?:[.,]\d+)?", source_text))
+    output_numbers = set(re.findall(r"\d+(?:[.,]\d+)?", output_text))
+    missing = sorted(source_numbers - output_numbers)
+    if missing:
+        sample = ", ".join(missing[:5])
+        raise TranslationValidationError(
+            f"Translation output is missing source numbers: {sample}"
         )
-        start = end
-
-    return chunks
 
 
-def _join_segments(segments: list[TranscriptSegment]) -> str:
-    return _join_text(segment.text for segment in segments)
-
-
-def _join_text(parts: Iterable[str]) -> str:
-    return " ".join(part.strip() for part in parts if part.strip())
-
-
-def _split_sentences(text: str) -> list[str]:
-    normalized = _clean_paragraph(text)
-    if not normalized:
-        return []
-    return [
-        sentence.strip()
-        for sentence in re.split(r"(?<=[.!?])\s+", normalized)
-        if sentence.strip()
-    ]
-
-
-def _find_chunk_end(sentences: list[str], start: int, max_words: int) -> int:
-    end = start
-    words = 0
-    while end < len(sentences):
-        sentence_words = _word_count(sentences[end])
-        if end > start and words + sentence_words > max_words:
-            break
-        words += sentence_words
-        end += 1
-    return end
-
-
-def _collect_overlap(
-    sentences: list[str],
-    *,
-    overlap_words: int,
-    from_end: bool,
-) -> list[str]:
-    if overlap_words == 0 or not sentences:
-        return []
-
-    selected: list[str] = []
-    words = 0
-    iterable = reversed(sentences) if from_end else iter(sentences)
-    for sentence in iterable:
-        selected.append(sentence)
-        words += _word_count(sentence)
-        if words >= overlap_words:
-            break
-
-    if from_end:
-        selected.reverse()
-    return selected
-
-
-def _word_count(value: str) -> int:
-    return len(re.findall(r"\S+", value))
+def _contains_internal_marker(text: str) -> bool:
+    return bool(re.search(r"\b(?:PARAGRAPH_ID|P\d{3,}|<p\d+>)\b", text, re.IGNORECASE))
 
 
 def _clean_paragraph(value: str) -> str:
-    return re.sub(r"\s+", " ", value).strip()
+    lines = [line.strip() for line in value.splitlines() if line.strip()]
+    return re.sub(r"\s+", " ", " ".join(lines)).strip()
