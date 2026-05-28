@@ -6,12 +6,14 @@ from pathlib import Path
 
 from gena_bot.docx_reader import DocxParagraph, read_docx_paragraphs
 
-
-TIMESTAMP_PATTERN = re.compile(r"^(?:(?P<hours>\d{1,2}):)?(?P<minutes>\d{1,2}):(?P<seconds>\d{2})$")
+TIMESTAMP_PATTERN = re.compile(
+    r"^(?:(?P<hours>\d{1,2}):)?(?P<minutes>\d{1,2}):(?P<seconds>\d{2})$"
+)
 HUMAN_TIME_PATTERN = re.compile(
     r"^\d+\s+(?:минута|минуты|минут)\b(?:\s+\d+\s+(?:секунда|секунды|секунд)\b)?$"
     r"|^\d+\s+(?:секунда|секунды|секунд)\b$"
 )
+SENTENCE_PATTERNS = re.compile(r"(?<=[.!?])\s+")
 
 
 @dataclass(frozen=True)
@@ -44,7 +46,13 @@ class TranscriptDocument:
 
     @property
     def text(self) -> str:
-        return "\n".join(segment.text for segment in self.segments)
+        """Plain text"""
+        return " ".join(segment.text for segment in self.segments)
+
+    @property
+    def sentences(self) -> list[str]:
+        """List of sentences from segments"""
+        return SENTENCE_PATTERNS.split(self.text)
 
     @property
     def timestamped_segments(self) -> list[TranscriptSegment]:

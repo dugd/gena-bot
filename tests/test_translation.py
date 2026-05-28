@@ -12,6 +12,7 @@ from gena_bot.translation import (
     validate_english_translation,
     validate_ukrainian_translation,
 )
+from gena_bot.transcript import TranscriptDocument, TranscriptSegment
 
 
 def test_translate_transcript_builds_english_canonical_then_ukrainian() -> None:
@@ -77,6 +78,39 @@ def test_parse_generated_paragraphs_uses_blank_lines() -> None:
     paragraphs = parse_generated_paragraphs("First line\ncontinued.\n\nSecond paragraph.")
 
     assert paragraphs == ["First line continued.", "Second paragraph."]
+
+
+def test_source_document_exposes_block_and_line_text() -> None:
+    source = SourceDocument(
+        title="Example",
+        text="Pierwsze zdanie. Drugie zdanie.",
+        sentences=["Pierwsze zdanie.", "Drugie zdanie."],
+    )
+
+    assert source.text == "Pierwsze zdanie. Drugie zdanie."
+    assert source.line_text == "Pierwsze zdanie.\nDrugie zdanie."
+
+
+def test_source_document_line_text_falls_back_to_text() -> None:
+    source = SourceDocument(title="Example", text="Pierwsze zdanie. Drugie zdanie.")
+
+    assert source.line_text == source.text
+
+
+def test_source_document_can_use_transcript_document_views() -> None:
+    transcript = TranscriptDocument(
+        segments=[
+            TranscriptSegment(text="Pierwsze zdanie. Drugie zdanie."),
+        ]
+    )
+    source = SourceDocument(
+        title="Example",
+        text=transcript.text,
+        sentences=transcript.sentences,
+    )
+
+    assert source.text == "Pierwsze zdanie. Drugie zdanie."
+    assert source.line_text == "Pierwsze zdanie.\nDrugie zdanie."
 
 
 def test_ukrainian_validation_warns_on_mismatched_paragraph_count() -> None:

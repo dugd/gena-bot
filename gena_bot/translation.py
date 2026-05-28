@@ -26,6 +26,13 @@ class TranslationWarning:
 class SourceDocument:
     title: str
     text: str
+    sentences: list[str] | None = None
+
+    @property
+    def line_text(self) -> str:
+        if self.sentences is None:
+            return self.text
+        return "\n".join(sentence for sentence in self.sentences if sentence.strip())
 
 
 @dataclass(frozen=True)
@@ -58,7 +65,11 @@ class CanonicalTranslator(Protocol):
 def load_source_document(path: str | Path) -> SourceDocument:
     document_path = Path(path)
     transcript = parse_transcript_docx(document_path)
-    return SourceDocument(title=document_path.stem, text=transcript.text)
+    return SourceDocument(
+        title=document_path.stem,
+        text=transcript.text,
+        sentences=transcript.sentences,
+    )
 
 
 def translate_transcript(

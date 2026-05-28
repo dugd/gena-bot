@@ -18,3 +18,4 @@
   markers, paragraph alignment, and number preservation.
 - Changed non-fatal generated-text validation from exceptions to warnings so
   translated PDFs are still saved.
+- Switched source document view to `line_text`.

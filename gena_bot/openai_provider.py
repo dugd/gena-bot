@@ -94,8 +94,8 @@ def build_english_input(source: SourceDocument) -> str:
 DOCUMENT_TITLE:
 {source.title}
 
-SOURCE_TRANSCRIPT:
-{source.text}
+SOURCE_TRANSCRIPT_SENTENCES:
+{source.line_text}
 """.strip()
 
 

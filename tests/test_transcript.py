@@ -8,7 +8,6 @@ from gena_bot.transcript import (
     parse_transcript_docx,
 )
 
-
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 SOURCE_DOCX = FIXTURES_DIR / "4. Muscle structure and functioning.docx"
 
@@ -62,4 +61,20 @@ def test_document_text_contains_only_clean_segment_text() -> None:
 
     assert document.text.startswith("Cześć. W tym materiale")
     assert "9 секунд" not in document.text
-    assert "\nOmówimy sobie jak zbudowane są" in document.text
+    assert " Omówimy sobie jak zbudowane są" in document.text
+
+
+def test_document_sentences_returns_clean_sentence_list() -> None:
+    document = TranscriptDocument(
+        segments=[
+            TranscriptSegment(text="Pierwsze zdanie. Drugie zdanie!"),
+            TranscriptSegment(text="Trzecie zdanie? Czwarte zdanie."),
+        ]
+    )
+
+    assert document.sentences == [
+        "Pierwsze zdanie.",
+        "Drugie zdanie!",
+        "Trzecie zdanie?",
+        "Czwarte zdanie.",
+    ]

@@ -27,12 +27,16 @@ def test_ukrainian_prompt_preserves_english_paragraph_structure() -> None:
 
 
 def test_english_input_contains_clean_source_transcript() -> None:
-    source = SourceDocument(title="Example", text="Cześć. Tekst źródłowy.")
+    source = SourceDocument(
+        title="Example",
+        text="Cześć. Tekst źródłowy.",
+        sentences=["Cześć.", "Tekst źródłowy."],
+    )
 
     prompt = build_english_input(source)
 
     assert "DOCUMENT_TITLE:\nExample" in prompt
-    assert "SOURCE_TRANSCRIPT:\nCześć. Tekst źródłowy." in prompt
+    assert "SOURCE_TRANSCRIPT_SENTENCES:\nCześć.\nTekst źródłowy." in prompt
 
 
 def test_ukrainian_input_uses_english_canonical_text() -> None:
