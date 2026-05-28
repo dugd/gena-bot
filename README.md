@@ -58,6 +58,10 @@ canonical source for the Ukrainian translation. The Ukrainian translation uses
 `gpt-5.4-mini` by default. Override them with `--english-model` and
 `--ukrainian-model` when needed.
 
+Generated PDFs are saved even when non-fatal validation warnings are detected,
+such as possible missing numbers or paragraph-count drift. Empty model output
+still fails because there is no usable document to export.
+
 ## Development
 
 ```bash

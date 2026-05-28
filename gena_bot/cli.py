@@ -173,3 +173,8 @@ def _run_translate(args: argparse.Namespace) -> None:
         )
         write_translated_pdf(result.ukrainian, ukrainian_path)
         print(f"Ukrainian PDF: {ukrainian_path}")
+
+    if result.warnings:
+        print("\nWarnings:", file=sys.stderr)
+        for warning in result.warnings:
+            print(f"- [{warning.language}] {warning.message}", file=sys.stderr)

@@ -9,6 +9,7 @@ from gena_bot.translation import (
     output_pdf_path,
     parse_generated_paragraphs,
     translate_transcript,
+    validate_english_translation,
     validate_ukrainian_translation,
 )
 
@@ -43,6 +44,7 @@ def test_translate_transcript_builds_english_canonical_then_ukrainian() -> None:
     assert result.english.paragraphs == ["First topic without numbers. Second topic."]
     assert result.ukrainian is not None
     assert result.ukrainian.language == "uk"
+    assert result.warnings == []
 
 
 def test_translate_transcript_can_skip_ukrainian() -> None:
@@ -77,7 +79,7 @@ def test_parse_generated_paragraphs_uses_blank_lines() -> None:
     assert paragraphs == ["First line continued.", "Second paragraph."]
 
 
-def test_ukrainian_validation_requires_matching_paragraph_count() -> None:
+def test_ukrainian_validation_warns_on_mismatched_paragraph_count() -> None:
     english = TranslatedDocument(
         title="Example",
         language="en",
@@ -89,8 +91,43 @@ def test_ukrainian_validation_requires_matching_paragraph_count() -> None:
         paragraphs=["Один. Два."],
     )
 
+    warnings = validate_ukrainian_translation(english, ukrainian)
+
+    assert len(warnings) == 1
+    assert "paragraph count differs" in warnings[0].message
+
+
+def test_number_validation_accepts_decimal_separator_changes() -> None:
+    source = SourceDocument(title="Example", text="Wartość wynosi 1,39 i 1,40.")
+    english = TranslatedDocument(
+        title="Example",
+        language="en",
+        paragraphs=["The value is 1.39 and 1.4."],
+    )
+
+    assert validate_english_translation(source, english) == []
+
+
+def test_number_validation_warns_without_blocking() -> None:
+    source = SourceDocument(title="Example", text="Wartość wynosi 1,39 i 42.")
+    english = TranslatedDocument(
+        title="Example",
+        language="en",
+        paragraphs=["The value is 1.39."],
+    )
+
+    warnings = validate_english_translation(source, english)
+
+    assert len(warnings) == 1
+    assert "42" in warnings[0].message
+
+
+def test_empty_output_still_fails() -> None:
+    source = SourceDocument(title="Example", text="Tekst.")
+    english = TranslatedDocument(title="Example", language="en", paragraphs=[])
+
     with pytest.raises(TranslationValidationError):
-        validate_ukrainian_translation(english, ukrainian)
+        validate_english_translation(source, english)
 
 
 def test_output_pdf_path_uses_language_suffix() -> None:
