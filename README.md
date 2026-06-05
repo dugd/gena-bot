@@ -62,6 +62,32 @@ Generated PDFs are saved even when non-fatal validation warnings are detected,
 such as possible missing numbers or paragraph-count drift. Empty model output
 still fails because there is no usable document to export.
 
+## Run the Telegram bot
+
+Set `OPENAI_API_KEY`, `BOT_API_TOKEN`, and the single allowed `CHAT_ID`, then run:
+
+```bash
+uv run gena-bot telegram
+```
+
+or:
+
+```bash
+uv run gena-bot-telegram
+```
+
+The Telegram UI is Ukrainian. The bot accepts one `.docx` document from the
+allowed chat, generates an English PDF by default, and then shows a button for
+generating the Ukrainian PDF from the saved English translation. The bot keeps
+only one active translation job at a time; if another file arrives during
+processing, it asks the client to wait.
+
+Optional environment variables:
+
+- `BOT_WORK_DIR` - directory for downloaded DOCX files and generated PDFs
+  (`.gena-bot-work` by default)
+- `BOT_LOG_LEVEL` - logging level (`INFO` by default)
+
 ## Development
 
 ```bash

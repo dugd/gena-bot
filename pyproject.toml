@@ -31,3 +31,4 @@ package = true
 
 [project.scripts]
 gena-bot = "gena_bot.cli:main"
+gena-bot-telegram = "gena_bot.bot.app:main"

@@ -26,6 +26,7 @@ def main() -> None:
     subparsers = parser.add_subparsers(dest="command")
     _add_parse_command(subparsers)
     _add_translate_command(subparsers)
+    _add_telegram_command(subparsers)
 
     if _looks_like_legacy_parse_command():
         args = _parse_legacy_args(parser)
@@ -38,6 +39,8 @@ def main() -> None:
 
     if args.command == "translate":
         _run_translate(args)
+    elif args.command == "telegram":
+        _run_telegram()
     else:
         _run_parse(args)
 
@@ -105,10 +108,20 @@ def _add_translate_command(
     )
 
 
+def _add_telegram_command(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    subparsers.add_parser(
+        "telegram",
+        help="Run the private Telegram bot application.",
+    )
+
+
 def _looks_like_legacy_parse_command() -> bool:
     return len(sys.argv) > 1 and sys.argv[1] not in {
         "parse",
         "translate",
+        "telegram",
         "-h",
         "--help",
     }
@@ -178,3 +191,9 @@ def _run_translate(args: argparse.Namespace) -> None:
         print("\nWarnings:", file=sys.stderr)
         for warning in result.warnings:
             print(f"- [{warning.language}] {warning.message}", file=sys.stderr)
+
+
+def _run_telegram() -> None:
+    from gena_bot.bot.app import main as run_telegram_bot
+
+    run_telegram_bot()
