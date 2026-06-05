@@ -1,96 +1,104 @@
 # gena-bot
 
-Telegram bot toolkit for turning cleaned sports video transcriptions from DOCX
-into formatted translations.
+Private Telegram bot for translating DOCX lecture transcripts into clean PDF
+documents.
 
-The current implementation covers the main local pipeline stages:
+The bot accepts a `.docx` transcript from one allowed Telegram chat, generates an
+English PDF first, and lets the user generate a Ukrainian PDF from that saved
+English version.
 
-- read a source DOCX transcription
-- parse it into cleaned timestamped segments
-- generate a canonical English translation through OpenAI
-- optionally translate the English canonical version into Ukrainian
-- export generated documents as PDF files
+## Features
+
+- Private single-chat Telegram access
+- DOCX transcript parsing
+- English PDF generation through OpenAI
+- Optional Ukrainian PDF generation from the English result
+- Persistent job state across bot restarts
+- Duplicate-file and duplicate-button protection
+- Source length and request-rate limits
+- PDF export with basic widow/orphan control
 
 ## Setup
+
+Install dependencies:
 
 ```bash
 uv sync
 ```
 
-## Parse a transcription
+Create `.env`:
 
-```bash
-uv run gena-bot parse "tests/fixtures/4. Muscle structure and functioning.docx" --limit 5
+```env
+OPENAI_API_KEY=<openai-api-key>
+BOT_API_TOKEN=<telegram-bot-token>
+CHAT_ID=<allowed-telegram-chat-id>
+
+BOT_WORK_DIR=.gena-bot-work
+BOT_LOG_LEVEL=INFO
+BOT_MAX_SOURCE_WORDS=20000
+BOT_MIN_SECONDS_BETWEEN_JOBS=5
 ```
 
-Output format:
+`CHAT_ID` is required. Messages from other chats are rejected.
 
-```text
-1: [0:00] Cześć. W tym materiale ...
-2: [0:09] Omówimy sobie ...
-```
-
-Use `--text-only` to print the cleaned document text without timestamps:
-
-```bash
-uv run gena-bot parse "tests/fixtures/4. Muscle structure and functioning.docx" --text-only
-```
-
-## Translate a transcription
-
-Set `OPENAI_API_KEY`, then run:
-
-```bash
-uv run gena-bot translate "tests/fixtures/4. Muscle structure and functioning.docx" \
-  --output-dir results
-```
-
-The command always generates an English PDF and generates a Ukrainian PDF by
-default:
-
-- `results/4. Muscle structure and functioning_EN.pdf`
-- `results/4. Muscle structure and functioning_UK.pdf`
-
-Use `--no-ukrainian` to generate only the English PDF.
-
-The English translation uses `gpt-5.5` by default and is treated as the
-canonical source for the Ukrainian translation. The Ukrainian translation uses
-`gpt-5.4-mini` by default. Override them with `--english-model` and
-`--ukrainian-model` when needed.
-
-Generated PDFs are saved even when non-fatal validation warnings are detected,
-such as possible missing numbers or paragraph-count drift. Empty model output
-still fails because there is no usable document to export.
-
-## Run the Telegram bot
-
-Set `OPENAI_API_KEY`, `BOT_API_TOKEN`, and the single allowed `CHAT_ID`, then run:
-
-```bash
-uv run gena-bot telegram
-```
-
-or:
+## Run
 
 ```bash
 uv run gena-bot-telegram
 ```
 
-The Telegram UI is Ukrainian. The bot accepts one `.docx` document from the
-allowed chat, generates an English PDF by default, and then shows a button for
-generating the Ukrainian PDF from the saved English translation. The bot keeps
-only one active translation job at a time; if another file arrives during
-processing, it asks the client to wait.
+Alternative entry point:
 
-Optional environment variables:
+```bash
+uv run gena-bot telegram
+```
 
-- `BOT_WORK_DIR` - directory for downloaded DOCX files and generated PDFs
-  (`.gena-bot-work` by default)
-- `BOT_LOG_LEVEL` - logging level (`INFO` by default)
+## Telegram flow
+
+1. Send a `.docx` file to the bot.
+2. The bot generates and sends the English PDF.
+3. Press `Згенерувати українську версію` under that result to generate the
+   Ukrainian PDF.
+
+Each button is tied to the specific uploaded document. If two documents are
+uploaded, pressing the Ukrainian button under the first result still uses the
+first document.
+
+Generated files and job state are stored under `BOT_WORK_DIR`. If the bot
+restarts, completed English jobs remain available for Ukrainian generation.
+
+## Limits
+
+Default limits:
+
+- `BOT_MAX_SOURCE_WORDS=20000`
+- `BOT_MIN_SECONDS_BETWEEN_JOBS=5`
+
+The bot also avoids repeated OpenAI calls for the same uploaded file and for
+already generated Ukrainian PDFs.
+
+## CLI utilities
+
+The CLI remains available for local inspection and manual runs.
+
+Parse a DOCX transcript:
+
+```bash
+uv run gena-bot parse "path/to/transcript.docx" --text-only
+```
+
+Translate a DOCX transcript locally:
+
+```bash
+uv run gena-bot translate "path/to/transcript.docx" --output-dir results
+```
+
+Use `--no-ukrainian` to generate only the English PDF.
 
 ## Development
 
 ```bash
+uv run mypy gena_bot tests
 uv run pytest
 uv run ruff check .
 ```
