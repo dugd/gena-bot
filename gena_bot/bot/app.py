@@ -16,13 +16,18 @@ from dotenv import load_dotenv
 
 from gena_bot.bot.config import BotConfig
 from gena_bot.bot.service import (
+    BotUsageLimits,
     BotTranslationArtifact,
     BotTranslationService,
     BusyError,
     NoEnglishTranslationError,
+    RateLimitError,
+    SourceEmptyError,
+    SourceTooLargeError,
 )
+from gena_bot.bot.state import JsonBotStateStore
 
-UKRAINIAN_CALLBACK = "translate:uk"
+UKRAINIAN_CALLBACK_PREFIX = "uk:"
 LOGGER = logging.getLogger(__name__)
 
 
@@ -82,15 +87,23 @@ def build_router() -> Router:
                 message,
                 artifact,
                 caption="Готово: англійський переклад.",
-                reply_markup=_ukrainian_keyboard(),
+                reply_markup=_ukrainian_keyboard(artifact.job_id),
             )
         except BusyError:
             await message.answer("Зараз уже обробляю інший файл. Спробуйте трохи пізніше.")
+        except SourceTooLargeError:
+            await message.answer(
+                f"Файл завеликий. Максимум: {runtime.config.max_source_words} слів."
+            )
+        except SourceEmptyError:
+            await message.answer("Не знайшов текст для перекладу в цьому DOCX-файлі.")
+        except RateLimitError:
+            await message.answer("Забагато запитів поспіль. Спробуйте трохи пізніше.")
         except Exception:
             LOGGER.exception("Failed to process DOCX for chat_id=%s", message.chat.id)
             await message.answer("Не вдалося обробити файл. Перевірте DOCX або спробуйте ще раз.")
 
-    @router.callback_query(F.data == UKRAINIAN_CALLBACK)
+    @router.callback_query(F.data.startswith(UKRAINIAN_CALLBACK_PREFIX))
     async def ukrainian(callback: CallbackQuery, runtime: BotRuntime) -> None:
         message = callback.message
         if not isinstance(message, Message):
@@ -105,13 +118,17 @@ def build_router() -> Router:
             await callback.answer("Зараз уже виконую переклад.", show_alert=True)
             return
 
-        work_dir = _create_work_dir(runtime.config.work_dir, message.chat.id)
+        job_id = _job_id_from_callback(callback.data)
+        if job_id is None:
+            await callback.answer("Некоректна кнопка перекладу.", show_alert=True)
+            return
+
         try:
             await callback.answer("Готую українську версію...")
             await message.answer("Перекладаю українською на основі англійської версії.")
             artifact = await runtime.service.translate_ukrainian(
                 chat_id=message.chat.id,
-                output_dir=work_dir,
+                job_id=job_id,
             )
             await _send_artifact(message, artifact, caption="Готово: український переклад.")
         except NoEnglishTranslationError:
@@ -157,13 +174,13 @@ async def _send_artifact(
         await message.answer(f"Попередження перевірки:\n{warnings}")
 
 
-def _ukrainian_keyboard() -> InlineKeyboardMarkup:
+def _ukrainian_keyboard(job_id: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
                     text="Згенерувати українську версію",
-                    callback_data=UKRAINIAN_CALLBACK,
+                    callback_data=f"{UKRAINIAN_CALLBACK_PREFIX}{job_id}",
                 )
             ]
         ]
@@ -184,6 +201,15 @@ def _create_work_dir(base_dir: Path, chat_id: int) -> Path:
     return path
 
 
+def _job_id_from_callback(data: str | None) -> str | None:
+    if not data or not data.startswith(UKRAINIAN_CALLBACK_PREFIX):
+        return None
+    job_id = data[len(UKRAINIAN_CALLBACK_PREFIX) :]
+    if not job_id:
+        return None
+    return job_id
+
+
 async def run_bot() -> None:
     load_dotenv()
     config = BotConfig.from_env(os.environ)
@@ -191,7 +217,16 @@ async def run_bot() -> None:
         level=getattr(logging, config.log_level, logging.INFO),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    runtime = BotRuntime(config=config, service=BotTranslationService())
+    runtime = BotRuntime(
+        config=config,
+        service=BotTranslationService(
+            state_store=JsonBotStateStore(config.work_dir / "state.json"),
+            limits=BotUsageLimits(
+                max_source_words=config.max_source_words,
+                min_seconds_between_jobs=config.min_seconds_between_jobs,
+            ),
+        ),
+    )
     dispatcher = build_dispatcher(runtime)
     bot = Bot(token=config.token)
     LOGGER.info("Starting Telegram bot for chat_id=%s", config.allowed_chat_id)

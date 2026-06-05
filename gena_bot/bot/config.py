@@ -15,6 +15,8 @@ class BotConfig:
     allowed_chat_id: int
     work_dir: Path = Path(".gena-bot-work")
     log_level: str = "INFO"
+    max_source_words: int = 20_000
+    min_seconds_between_jobs: int = 5
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "BotConfig":
@@ -30,9 +32,30 @@ class BotConfig:
 
         work_dir = Path(env.get("BOT_WORK_DIR", ".gena-bot-work")).expanduser()
         log_level = env.get("BOT_LOG_LEVEL", "INFO").strip().upper() or "INFO"
+        max_source_words = _read_int(env, "BOT_MAX_SOURCE_WORDS", default=20_000)
+        min_seconds_between_jobs = _read_int(
+            env,
+            "BOT_MIN_SECONDS_BETWEEN_JOBS",
+            default=5,
+        )
         return cls(
             token=token,
             allowed_chat_id=allowed_chat_id,
             work_dir=work_dir,
             log_level=log_level,
+            max_source_words=max_source_words,
+            min_seconds_between_jobs=min_seconds_between_jobs,
         )
+
+
+def _read_int(env: Mapping[str, str], name: str, *, default: int) -> int:
+    raw_value = env.get(name, "").strip()
+    if not raw_value:
+        return default
+    try:
+        value = int(raw_value)
+    except ValueError as exc:
+        raise BotConfigError(f"{name} must be an integer") from exc
+    if value < 0:
+        raise BotConfigError(f"{name} must be non-negative")
+    return value

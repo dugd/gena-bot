@@ -9,7 +9,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer
 
 from gena_bot.translation import TranslatedDocument
 
@@ -43,8 +43,11 @@ def write_translated_pdf(document: TranslatedDocument, path: str | Path) -> None
     ]
 
     for paragraph in document.paragraphs:
-        story.append(Paragraph(_escape_text(paragraph), styles["Body"]))
-        story.append(Spacer(1, 4 * mm))
+        body = Paragraph(_escape_text(paragraph), styles["Body"])
+        if _word_count(paragraph) <= 80:
+            story.append(KeepTogether([body]))
+        else:
+            story.append(body)
 
     pdf = SimpleDocTemplate(
         str(output_path),
@@ -104,7 +107,9 @@ def _build_styles(font_name: str, bold_font_name: str) -> dict[str, ParagraphSty
             fontSize=11,
             leading=16,
             firstLineIndent=0,
-            spaceAfter=0,
+            spaceAfter=4 * mm,
+            allowWidows=0,
+            allowOrphans=0,
         ),
     }
 
@@ -116,3 +121,7 @@ def _escape_text(value: str) -> str:
         .replace(">", "&gt;")
         .replace("\n", "<br/>")
     )
+
+
+def _word_count(value: str) -> int:
+    return len(value.split())
